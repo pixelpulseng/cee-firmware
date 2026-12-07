@@ -26,59 +26,54 @@ inline void CS_HI(void) ATTR_ALWAYS_INLINE;
 inline void CS_HI(void){VPORT0.OUT |= CS;}
 
 
-// generic pinmappings
-#define SHDN_INS_A	0 // (1 << 5)
-#define SWMODE_A	(1 << 1)
-#define SWMODE_B	0 //(1 << 2)
-#define SHDN_INS_B	0 //(1 << 1)
-#define EN_OPA_A	(1 << 0)
-#define EN_OPA_B	0 //(1 << 0)
-#define TFLAG_A	(1 << 4)
-#define	TFLAG_B	0 //(1 << 1)
-#define ISET_B	0 //(1 << 3)
-#define ISET_A	(1 << 2)
+// generic pinmappings, CEE v2b2 (single SMU on channel A; see CEE repo
+// branch v2b2, eagle/cee.sch). Channel B is a measure-only voltage input
+// (JP2 pin 5 "IN-B", buffered and divided by 2 onto PA6/ADC-B); it has no
+// output stage, so the B-side switch/enable hooks below are no-ops.
+#define EN_OPA_A	(1 << 0) // PC0 -> OPA567 ENABLE
+#define SWMODE_A	(1 << 1) // PC1 -> TS5A3157 IN: high = voltage feedback (SVMI)
+#define ISET_A	(1 << 2) // PB2 / DACB CH0 -> OPA567 ISET (hard current limit)
+#define CSA_VREF	(1 << 3) // PB3 / DACB CH1 -> MCP6N11 VREF (current zero, 1.25V)
+#define TFLAG_A	(1 << 4) // PC4 <- OPA567 TFLAG (thermal)
+#define IFLAG_A	(1 << 6) // PC6 <- OPA567 IFLAG (current limit)
+#define CSA_EN	(1 << 1) // PD1 -> MCP6N11 EN/CAL (current sense amp enable)
+#define BOOTLOAD_PIN (1 << 3) // PE3, also PROG header MOSI: low at reset = bootloader
 
-/* Configure the shutdown/enable pin states and set the SPDT switch states. */
+// RGB status LED on PORTE (active high)
+#define LED_BLUE  (1 << 0)
+#define LED_GREEN (1 << 1)
+#define LED_RED   (1 << 2)
+#define LED_ALL   (LED_BLUE | LED_GREEN | LED_RED)
+
+// Expansion header EXP1..EXP4 = PD2..PD5, exposed as GPIO bits 0..3
+#define GPIO_SHIFT 2
+#define GPIO_MASK  (0x0F << GPIO_SHIFT)
+
+// DACB CH1 is the current-sense amplifier's reference: midscale of the
+// 2.5V AREF = 1.25V, matching 2.5DIV on the ADC's negative input.
+#define CSA_VREF_DAC 0x7FF
+
+/* Set the SPDT feedback switch for the requested mode. */
 inline void configChannelA(chan_mode state) ATTR_ALWAYS_INLINE;
 inline void configChannelA(chan_mode state){
 	switch (state) {
-		case SVMI: // source voltage, measure current
-			PORTC.OUTSET = SWMODE_A;
-			break;
-		case SIMV: // source current, measure voltage
-			PORTC.OUTCLR = SWMODE_A;//
-			break;
-		case DISABLED: // high impedance 
-			PORTC.OUTCLR = SWMODE_A;
-			break;
+		case SVMI: // source voltage, measure current: feedback from the output
 		case CALIBRATE:
 			PORTC.OUTSET = SWMODE_A;
+			break;
+		case SIMV: // source current, measure voltage: feedback from the CSA
+		case DISABLED: // high impedance (OPA567 also disabled)
+			PORTC.OUTCLR = SWMODE_A;
 			break;
 	}
 }
 
 inline void configChannelB(chan_mode state) ATTR_ALWAYS_INLINE;
 inline void configChannelB(chan_mode state){
-/*	switch (state) {
-		case SVMI:
-			PORTC.OUTSET = SWMODE_B;
-			PORTD.OUTCLR = SHDN_INS_B;
-			break;
-		case SIMV:
-			PORTC.OUTCLR = SWMODE_B;
-			PORTD.OUTCLR = SHDN_INS_B;
-			break;
-		case DISABLED:
-			PORTC.OUTCLR = SWMODE_B;
-			PORTD.OUTSET = SHDN_INS_B;
-			break;
-		case CALIBRATE:
-			PORTD.OUTCLR = SHDN_INS_B;
-			PORTC.OUTSET = SWMODE_A;
-		}
-*/
+	(void) state; // no output stage on channel B
 }
 
+inline void enableOutA(chan_mode state) ATTR_ALWAYS_INLINE;
 inline void enableOutA(chan_mode state){
 	switch (state) {
 		case SVMI:
@@ -92,15 +87,7 @@ inline void enableOutA(chan_mode state){
 	}
 }
 
+inline void enableOutB(chan_mode state) ATTR_ALWAYS_INLINE;
 inline void enableOutB(chan_mode state){
-	/*switch (state) {
-		case SVMI:
-		case SIMV:
-			PORTC.OUTSET = EN_OPA_B;
-			break;
-		case DISABLED:
-		case CALIBRATE:
-			PORTC.OUTCLR = EN_OPA_B;
-			break;
-	}*/
+	(void) state; // no output stage on channel B
 }

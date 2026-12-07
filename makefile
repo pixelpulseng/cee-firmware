@@ -1,8 +1,11 @@
 # Based on the WinAVR Makefile Template written by Eric B. Weddington, Jörg Wunsch, et al.
 
 HW_PRODUCT=Nonolith CEE
-HW_VERSION=v2.0b
-FW_VERSION=1.3a
+HW_VERSION=v2b2
+FW_VERSION=1.4-v2b2
+# Identity strings reported by the v2 bootloader (USB-XMEGA 2c431d2)
+BOOT_HW_PRODUCT=CEE
+BOOT_HW_VERSION=v2b
 GIT_ID =  $(shell git rev-parse --short=16 HEAD 2>/dev/null)
 GIT_DIRTY = $(shell git status --porcelain 2>/dev/null | grep -e '^ [MADRC]' > /dev/null && echo '*')
 GIT_VERSION = $(GIT_ID)$(GIT_DIRTY)
@@ -147,6 +150,7 @@ CFLAGS += -fpack-struct
 CFLAGS += -fshort-enums
 CFLAGS += -fno-strict-aliasing
 CFLAGS += -Wall -Werror
+CFLAGS += -Wno-attribute-alias -Wno-missing-attributes -Wno-attributes
 CFLAGS += -Wstrict-prototypes
 CFLAGS += -Wa,-adhlns=$(<:%.c=$(OBJDIR)/%.lst)
 CFLAGS += $(patsubst %,-I%,$(EXTRAINCDIRS))
@@ -323,8 +327,7 @@ program: $(TARGET).hex $(TARGET).eep
 	$(AVRDUDE) $(AVRDUDE_FLAGS) $(AVRDUDE_WRITE_FLASH) $(AVRDUDE_WRITE_EEPROM)
 
 update: $(TARGET).hex
-	python usb/bootloader/flash.py enter $(VID) $(PID)
-	python usb/bootloader/flash.py $(TARGET).hex
+	python3 flash.py $(TARGET).hex
 
 
 # Create final output files (.hex, .eep) from ELF output file.
@@ -441,8 +444,10 @@ bootload_only:
 	
 bootload: bootload_only update
 
+# The updater checks the image against the bootloader's REQ_INFO strings,
+# which come from the bootloader build (usb/bootloader/makefile), not ours.
 cee.json: cee.hex
-	python make_fwupdate.py cee.hex "$(FW_VERSION)" "$(GIT_VERSION)"
+	python3 make_fwupdate.py cee.hex "$(FW_VERSION)" "$(GIT_VERSION)" "$(BOOT_HW_VERSION)" "$(BOOT_HW_PRODUCT)"
 
 # Listing of phony targets.
 .PHONY : all begin finish end sizebefore sizeafter gccversion \

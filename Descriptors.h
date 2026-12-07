@@ -55,7 +55,16 @@
 			USB_Descriptor_Endpoint_t              Test_DataOutEndpoint;
 		} USB_Descriptor_Configuration_t;
 
+	/* Macros: */
+		#define DTYPE_BOS            0x0F
+		#define WEBUSB_VENDOR_CODE   0x57 // 'W'; avoids the CEE's own vendor requests
+		#define MSOS20_VENDOR_CODE   0x4D // 'M'
+		#define WEBUSB_LANDING_PAGE  1
+
 	/* Function Prototypes: */
+		uint16_t CEE_GetVendorDescriptor(uint8_t bRequest, uint16_t wValue, uint16_t wIndex,
+		                                 const void** const address);
+
 		uint16_t CALLBACK_USB_GetDescriptor(const uint16_t wValue,
 		                                    const uint8_t wIndex,
 		                                    const void** const DescriptorAddress)

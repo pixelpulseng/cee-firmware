@@ -15,11 +15,10 @@
 #include "hardware.h"
 #include "dac.c"
 
-#define IN_ADDR  (0x81|USB_EP_PP)
-#define OUT_ADDR (0x02|USB_EP_PP)
-
-PIPE(in_pipe, 64, 40);
-PIPE(out_pipe, 32, 40);
+// 32 slots each: 32*64 + 32*32 = 3072 bytes of the 4K SRAM, leaving room
+// for the stack (40 slots each left only ~9 bytes free).
+USB_PIPE(ep_in,  0x81 | USB_EP_PP, USB_EP_TYPE_BULK_gc, 64, 32, 0);
+USB_PIPE(ep_out, 0x02 | USB_EP_PP, USB_EP_TYPE_BULK_gc, 32, 32, 0);
 
 unsigned char in_seqno = 0;
 
@@ -40,8 +39,8 @@ int main(void){
 }
 
 void EVENT_USB_Device_ConfigurationChanged(uint8_t configuration){
-	USB_ep_init(IN_ADDR, USB_EP_TYPE_BULK_gc, 64);
-	USB_ep_init(OUT_ADDR, USB_EP_TYPE_BULK_gc, 32);
+	usb_pipe_init(&ep_in);
+	usb_pipe_init(&ep_out);
 }
 
 /* Read the voltage and current from the two channels, pulling the latest samples off "ADCA.CHx.RES" registers. */
@@ -89,8 +88,8 @@ void configureSampling(uint16_t mode, uint16_t period){
 	configChannelB(DISABLED);
 	
 	if (mode == 1 /*&& period > 80*/){
-		usb_pipe_reset(IN_ADDR, &in_pipe);
-		usb_pipe_reset(OUT_ADDR, &out_pipe);
+		usb_pipe_reset(&ep_in);
+		usb_pipe_reset(&ep_out);
 		TCC0.CTRLA = TC_CLKSEL_DIV8_gc; // 4Mhz
 		TCC0.INTCTRLA = TC_OVFINTLVL_LO_gc; // interrupt on timer overflow
 		TCC0.PER = period;
@@ -98,14 +97,14 @@ void configureSampling(uint16_t mode, uint16_t period){
 		TCC0.CNT = 0;
 		sampling = 1;
 	}else{
-		PORTE.OUTCLR = 1 << 1; // LED off
+		PORTE.OUTCLR = LED_GREEN; // LED off
 	}
 }
 
 static inline void pollSamplingEndpoints(){
 	if (sampling){
-		usb_pipe_handle(IN_ADDR, &in_pipe);
-		usb_pipe_handle(OUT_ADDR, &out_pipe);
+		usb_pipe_handle(&ep_in);
+		usb_pipe_handle(&ep_out);
 	}
 }
 
@@ -146,12 +145,12 @@ void switchMode(void){
 
 ISR(TCC0_OVF_vect){
 	if (!havePacket){
-		if (likely(pipe_can_write(&in_pipe)>0 && pipe_can_read(&out_pipe)>0)){
-			PORTE.OUTSET = 1 << 1; // LED on
+		if (likely(pipe_can_write(&ep_in_pipe)>0 && pipe_can_read(&ep_out_pipe)>0)){
+			PORTE.OUTSET = LED_GREEN; // LED on
 			havePacket = 1;
-			inPacket = (IN_packet *) pipe_write_ptr(&in_pipe);
+			inPacket = (IN_packet *) pipe_write_ptr(&ep_in_pipe);
 			inSample = inPacket->data;
-			outPacket = (OUT_packet *) pipe_read_ptr(&out_pipe);
+			outPacket = (OUT_packet *) pipe_read_ptr(&ep_out_pipe);
 			outSample = outPacket->data;
 			sampleIndex = 0;
 
@@ -160,7 +159,7 @@ ISR(TCC0_OVF_vect){
 			}
 		}else{
 			// TODO: stop timer
-			PORTE.OUTCLR = 1 << 1; // LED off
+			PORTE.OUTCLR = LED_GREEN; // LED off
 			sampleFlags |= FLAG_PACKET_DROPPED;
 			return;
 		}
@@ -185,18 +184,26 @@ ISR(TCC0_OVF_vect){
 	} else{
 		sampleIndex = 0;
 		havePacket = 0;
-		pipe_done_read(&out_pipe);
-		pipe_done_write(&in_pipe);
+		pipe_done_read(&ep_out_pipe);
+		pipe_done_write(&ep_in_pipe);
 	}
 }
 
 // Configures the board hardware and chip peripherals for the project's functionality.
 void init_hardware(void){
 	USB_ConfigureClock();
-	PORTE.DIRSET = 1 << 1;
-	PORTE.OUTSET = 1 << 1;
+	// RGB LED: brief white flash at power-up
+	PORTE.DIRSET = LED_ALL;
+	PORTE.OUTSET = LED_ALL;
 	_delay_ms(50);
-	PORTE.OUTCLR = 1 << 1;
+	PORTE.OUTCLR = LED_ALL;
+
+	// Enable the MCP6N11 current sense amplifier (EN/CAL high = enabled;
+	// the rising edge also triggers its offset self-calibration).
+	PORTD.OUTCLR = CSA_EN;
+	PORTD.DIRSET = CSA_EN;
+	_delay_us(10);
+	PORTD.OUTSET = CSA_EN;
 	
 	// Map PORTC to VPORT0 for optimized access to DAC_CS
 	PORTCFG.VPCTRLA = PORTCFG_VP02MAP_PORTC_gc;
@@ -207,7 +214,7 @@ void init_hardware(void){
 	ADCA.CTRLB = ADC_RESOLUTION_12BIT_gc | 1 << ADC_CONMODE_bp | 0 << ADC_IMPMODE_bp | ADC_CURRLIMIT_NO_gc;
 	ADCA.REFCTRL = ADC_REFSEL_AREFA_gc; // use 2.5VREF at AREFA
 	ADCA.PRESCALER = ADC_PRESCALER_DIV16_gc; // ADC CLK = 2MHz
-	ADCA.EVCTRL = ADC_SWEEP_0123_gc | ADC_EVACT_SYNCHSWEEP_gc | ADC_EVSEL_7_gc;
+	ADCA.EVCTRL = ADC_SWEEP_0123_gc | ADC_EVACT_SYNCSWEEP_gc | ADC_EVSEL_7_gc;
 	EVSYS.CH7MUX = EVSYS_CHMUX_TCC0_CCB_gc;
 
 	PORTA.PIN0CTRL = PORT_ISC_INPUT_DISABLE_gc;
@@ -227,7 +234,9 @@ void init_hardware(void){
 	ADCA.CH0.MUXCTRL = ADC_CH_MUXNEG_PIN5_gc | ADC_CH_MUXPOS_PIN1_gc; // 1.25VREF vs VS-A
 	ADCA.CH1.MUXCTRL = ADC_CH_MUXNEG_PIN4_gc |  ADC_CH_MUXPOS_PIN2_gc; // INTGND vs ADC-A
 	ADCA.CH2.MUXCTRL = ADC_CH_MUXNEG_PIN4_gc | ADC_CH_MUXPOS_PIN6_gc; // INTGND vs ADC-B
-	ADCA.CH3.MUXCTRL = ADC_CH_MUXNEG_PIN5_gc | ADC_CH_MUXPOS_PIN7_gc; // 1.25VREF vs VS-B
+	// v2b2 has no channel B current sense; read GND vs GND so the B current
+	// slot in IN packets is ~0 rather than the floating MCP4922 VOUTB (ADCREF).
+	ADCA.CH3.MUXCTRL = ADC_CH_MUXNEG_PIN4_gc | ADC_CH_MUXPOS_PIN4_gc;
 	NVM.CMD  = NVM_CMD_READ_CALIB_ROW_gc; // apply the factory-programmed calibration values
 	ADCA.CALL = pgm_read_byte(offsetof(NVM_PROD_SIGNATURES_t, ADCACAL0));
 	NVM.CMD  = NVM_CMD_READ_CALIB_ROW_gc;
@@ -235,17 +244,17 @@ void init_hardware(void){
 	ADCA.CTRLA = ADC_ENABLE_bm;
 
 	// Configure the pin modes for the switches and opamps.
-	PORTC.DIRSET = SHDN_INS_A | SWMODE_A | SHDN_INS_B | EN_OPA_A;
-	PORTC.DIRCLR = TFLAG_A;
-	PORTB.DIRSET = ISET_A | ISET_B;
-	PORTC.OUTCLR = EN_OPA_A;
+	PORTC.OUTCLR = EN_OPA_A | SWMODE_A;
+	PORTC.DIRSET = SWMODE_A | EN_OPA_A;
+	PORTC.DIRCLR = TFLAG_A | IFLAG_A;
+	PORTB.DIRSET = ISET_A | CSA_VREF;
 
 	// Use the XMEGA's internal DAC to configure the hard current limit.
 	DACB.CTRLA |= DAC_CH0EN_bm | DAC_CH1EN_bm | DAC_ENABLE_bm;
 	DACB.CTRLB |= DAC_CHSEL_DUAL_gc; 
 	DACB.CTRLC |= DAC_REFSEL_AREFA_gc; // 2.5VREF
-	DACB.CH1DATA = 0x7FF; // sane default for OPA567-level current limiting 
-	DACB.CH0DATA = 0x6B7; // 0x6B7/0xFFF*2.5V = 1.05V, 9800*(1.18V-1.05)/560O = 0.227
+	DACB.CH1DATA = CSA_VREF_DAC; // current sense amp reference, must stay at 1.25V
+	DACB.CH0DATA = 0x6B7; // ISET: 0x6B7/0xFFF*2.5V = 1.05V -> ~0.23A OPA567 limit
 
 	USB_Init();
 	
@@ -323,22 +332,35 @@ bool EVENT_USB_Device_ControlRequest(USB_Request_Header_t* req){
 				USB_ep0_send(0);
 				return true;
 				
-			case 0x15: // ISet
-				//DACB.CH0DATA = req->wValue;
-				//DACB.CH1DATA = req->wIndex;
+			case 0x15: // ISet: wValue = channel A limit DAC. wIndex (channel B
+				// on v1) is ignored: on v2b2 DACB CH1 is the current-sense
+				// reference, and hosts send 0 there for the 2A limit.
+				DACB.CH0DATA = req->wValue & 0xFFF;
 				USB_ep0_send(0);
 				return true;
 
 			case 0x21: //GPIO set and read (type 0xC0)
-				PORTE.OUT = req->wValue & 0xFF;
-				PORTE.DIR = req->wIndex & 0xFF;
+				// GPIO bits 0..3 = expansion header EXP1..EXP4 (PD2..PD5).
+				// Other PORTD pins (DAC_SHDN, CSA_EN, USB) are untouched.
+				PORTD.OUT = (PORTD.OUT & ~GPIO_MASK) | ((req->wValue << GPIO_SHIFT) & GPIO_MASK);
+				PORTD.DIR = (PORTD.DIR & ~GPIO_MASK) | ((req->wIndex << GPIO_SHIFT) & GPIO_MASK);
 				// fall through
 			case 0x20: //GPIO read (type 0xC0)
-				ep0_buf_in[0] = PORTE.IN;
-				ep0_buf_in[1] = PORTE.DIR;
-				ep0_buf_in[2] = PORTE.OUT;
+				ep0_buf_in[0] = (PORTD.IN & GPIO_MASK) >> GPIO_SHIFT;
+				ep0_buf_in[1] = (PORTD.DIR & GPIO_MASK) >> GPIO_SHIFT;
+				ep0_buf_in[2] = (PORTD.OUT & GPIO_MASK) >> GPIO_SHIFT;
 				USB_ep0_send(3);
 				return true;
+
+			case WEBUSB_VENDOR_CODE:
+			case MSOS20_VENDOR_CODE: {
+				const void* ptr;
+				uint16_t size = CEE_GetVendorDescriptor(req->bRequest, req->wValue, req->wIndex, &ptr);
+				if (size == NO_DESCRIPTOR || (req->bmRequestType & CONTROL_REQTYPE_DIRECTION) != REQDIR_DEVICETOHOST)
+					return false;
+				USB_ep0_send_progmem(ptr, MIN(req->wLength, size));
+				return true;
+			}
 				
 			case 0x80: // Configure sampling	
 				configureSampling(req->wIndex /*mode*/ , req->wValue /*period*/);
