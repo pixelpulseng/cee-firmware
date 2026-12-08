@@ -6,3 +6,4 @@
 *.elf
 .dep
 cee.json
+__pycache__/
