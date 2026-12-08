@@ -99,8 +99,10 @@ void configureSampling(uint16_t mode, uint16_t period){
 		TCC0.CCB = period-20;
 		TCC0.CNT = 0;
 		sampling = 1;
+		ledIdle(false); // green takes over while streaming
 	}else{
 		PORTE.OUTCLR = LED_GREEN; // LED off
+		ledIdle(true);
 	}
 }
 
@@ -200,6 +202,8 @@ void init_hardware(void){
 	PORTE.OUTSET = LED_ALL;
 	_delay_ms(50);
 	PORTE.OUTCLR = LED_ALL;
+	ledIdleInit();
+	ledIdle(true);
 
 	// Enable the MCP6N11 current sense amplifier (EN/CAL high = enabled;
 	// the rising edge also triggers its offset self-calibration).

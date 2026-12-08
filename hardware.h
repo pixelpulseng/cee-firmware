@@ -45,6 +45,23 @@ inline void CS_HI(void){VPORT0.OUT |= CS;}
 #define LED_RED   (1 << 2)
 #define LED_ALL   (LED_BLUE | LED_GREEN | LED_RED)
 
+// Dim blue "idle" indicator: PE0 is TCE0 OC0A, so a low-duty hardware PWM
+// drives it with no CPU involvement. ~2 kHz (32 MHz / 64 / 256), 3% duty.
+#define LED_IDLE_DUTY 8
+static inline void ledIdleInit(void){
+	TCE0.CTRLA = 0;
+	TCE0.CTRLB = TC_WGMODE_SINGLESLOPE_gc;
+	TCE0.PER = 255;
+	TCE0.CCA = LED_IDLE_DUTY;
+	TCE0.CNT = 0;
+	TCE0.CTRLA = TC_CLKSEL_DIV64_gc;
+}
+/* true: dim blue (not sampling); false: blue off (the pin falls back to PORTE.OUT, which is low). */
+static inline void ledIdle(bool on){
+	if (on) TCE0.CTRLB |= TC0_CCAEN_bm;
+	else TCE0.CTRLB &= ~TC0_CCAEN_bm;
+}
+
 // Expansion header EXP1..EXP4 = PD2..PD5, exposed as GPIO bits 0..3
 #define GPIO_SHIFT 2
 #define GPIO_MASK  (0x0F << GPIO_SHIFT)
