@@ -151,6 +151,11 @@ CFLAGS += -fshort-enums
 CFLAGS += -fno-strict-aliasing
 CFLAGS += -Wall -Werror
 CFLAGS += -Wno-attribute-alias -Wno-missing-attributes -Wno-attributes
+# Never emit switch jump tables: they are read with LPM, and the USB library and
+# ADC calibration leave NVM.CMD = READ_CALIB_ROW, which makes LPM read the
+# production signature row instead of flash (USB_HandleSetup then jumps into
+# garbage on the first SETUP). GCC 4.x never used tables here; GCC 14 does.
+CFLAGS += -fno-jump-tables
 CFLAGS += -Wstrict-prototypes
 CFLAGS += -Wa,-adhlns=$(<:%.c=$(OBJDIR)/%.lst)
 CFLAGS += $(patsubst %,-I%,$(EXTRAINCDIRS))

@@ -44,12 +44,21 @@ def boot_info(dev):
             "memsize": memsize, "hw_product": z(prod), "hw_version": z(ver)}
 
 
-def enter_bootloader(timeout=10.0):
+def enter_bootloader(timeout=60.0):
     boot = find(BOOT_PID)
     if boot:
         return boot
     app = find(APP_PID)
     if not app:
+        # Nothing usable on the bus (e.g. a broken app that never enumerates):
+        # wait for the user to force the bootloader with PE3 low at power-up.
+        print(f"no CEE found; waiting {timeout:.0f}s for the bootloader (hold PE3/PROG-MOSI low and replug)")
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            time.sleep(0.25)
+            boot = find(BOOT_PID)
+            if boot:
+                return boot
         raise SystemExit("no CEE found (neither 59e3:cee1 nor 59e3:bbbb)")
     try:
         app.ctrl_transfer(VENDOR_IN, 0xBB, 0, 0, 1)

@@ -13,6 +13,7 @@
 
 #include "cee.h"
 #include "hardware.h"
+#include "failsafe.h"
 #include "dac.c"
 
 // 32 slots each: 32*64 + 32*32 = 3072 bytes of the 4K SRAM, leaving room
@@ -24,6 +25,7 @@ unsigned char in_seqno = 0;
 
 int main(void){
 	init_hardware();
+	failsafe_init();
 	
 	PMIC.CTRL = PMIC_LOLVLEN_bm | PMIC_MEDLVLEN_bm | PMIC_HILVLEN_bm;
 	sei();	
@@ -32,6 +34,7 @@ int main(void){
 	havePacket = 0;
 	
 	for (;;){
+		failsafe_poll();
 		USB_Evt_Task();
 		USB_Task(); // lower-priority USB polling, like control requests
 		pollSamplingEndpoints();
@@ -257,6 +260,9 @@ void init_hardware(void){
 	DACB.CH0DATA = 0x6B7; // ISET: 0x6B7/0xFFF*2.5V = 1.05V -> ~0.23A OPA567 limit
 
 	USB_Init();
+	// USB_Init and the ADC calibration above leave NVM.CMD = READ_CALIB_ROW;
+	// put it back so LPM/pgm_read_* read flash again.
+	NVM.CMD = NVM_CMD_NO_OPERATION_gc;
 	
 	// Configure the timer to toggle LDAC
 	TCC0.CTRLB = TC0_CCCEN_bm | TC_WGMODE_SINGLESLOPE_gc;

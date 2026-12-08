@@ -47,7 +47,7 @@ const USB_Descriptor_Device_t PROGMEM XmegaExample_DeviceDescriptor =
 {
 	.Header                 = {.Size = sizeof(USB_Descriptor_Device_t), .Type = DTYPE_Device},
 
-	.USBSpecification       = VERSION_BCD(02.10), // >= 2.01 so hosts read the BOS descriptor
+	.USBSpecification       = 0x0210, // bcdUSB 2.10 so hosts read the BOS descriptor (VERSION_BCD(02.10) rounds to 0x0209)
 	.Class                  = USB_CSCP_VendorSpecificClass,
 	.SubClass               = USB_CSCP_NoDeviceSubclass,
 	.Protocol               = USB_CSCP_NoDeviceProtocol,
@@ -55,7 +55,7 @@ const USB_Descriptor_Device_t PROGMEM XmegaExample_DeviceDescriptor =
 	.Endpoint0Size          = 64,
 	.VendorID               = 0x59E3,
 	.ProductID              = 0xCEE1,
-	.ReleaseNumber          = VERSION_BCD(02.02), // CEE v2b2
+	.ReleaseNumber          = 0x0202, // CEE v2b2 (VERSION_BCD float-rounds, so spell it out)
 
 	.ManufacturerStrIndex   = 0x01,
 	.ProductStrIndex        = 0x02,
